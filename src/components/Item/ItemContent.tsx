@@ -12,6 +12,7 @@ import {
 import { StateManager } from 'src/StateManager';
 import { useNestedEntityPath } from 'src/dnd/components/Droppable';
 import { Path } from 'src/dnd/types';
+import { extractDateTime } from 'src/helpers/dateTime';
 import { getTaskStatusDone, toggleTaskString } from 'src/parsers/helpers/inlineMetadata';
 
 import { MarkdownEditor, allowNewLine } from '../Editor/MarkdownEditor';
@@ -191,15 +192,21 @@ export const ItemContent = memo(function ItemContent({
   const { stateManager, filePath, boardModifiers } = useContext(KanbanContext);
   const getDateColor = useGetDateColorFn(stateManager);
   const titleRef = useRef<string | null>(null);
+  const dateTimeLineRef = useRef<string>('');
 
   useEffect(() => {
     if (editState === EditingState.complete) {
       if (titleRef.current !== null) {
-        boardModifiers.updateItem(path, stateManager.updateItemContent(item, titleRef.current));
+        const titleRaw = dateTimeLineRef.current
+          ? `${titleRef.current}\n${dateTimeLineRef.current}`.trim()
+          : titleRef.current;
+        boardModifiers.updateItem(path, stateManager.updateItemContent(item, titleRaw));
       }
       titleRef.current = null;
+      dateTimeLineRef.current = '';
     } else if (editState === EditingState.cancel) {
       titleRef.current = null;
+      dateTimeLineRef.current = '';
     }
   }, [editState, stateManager, item]);
 
@@ -255,6 +262,14 @@ export const ItemContent = memo(function ItemContent({
   );
 
   if (!isStatic && isEditing(editState)) {
+    const { dateTimeLine, contentWithoutDateTime } = extractDateTime(
+      item.data.titleRaw,
+      stateManager
+    );
+    dateTimeLineRef.current = dateTimeLine;
+
+    const hasDateTime = !!(item.data.metadata.date || item.data.metadata.time);
+
     return (
       <div className={c('item-input-wrapper')}>
         <MarkdownEditor
@@ -263,16 +278,35 @@ export const ItemContent = memo(function ItemContent({
           onEnter={onEnter}
           onEscape={onEscape}
           onSubmit={onSubmit}
-          value={item.data.titleRaw}
+          value={contentWithoutDateTime}
           onChange={(update) => {
             if (update.docChanged) {
               titleRef.current = update.state.doc.toString().trim();
             }
           }}
         />
+        {hasDateTime && <div className={c('item-content-separator')} />}
+        {hasDateTime && (
+          <div className={c('item-edit-datetime-section')}>
+            <DateAndTime
+              item={item}
+              stateManager={stateManager}
+              filePath={filePath}
+              getDateColor={getDateColor}
+              onEditDate={onEditDate}
+              onEditTime={onEditTime}
+            />
+          </div>
+        )}
       </div>
     );
   }
+
+  const { dateTimeLine, contentWithoutDateTime } = extractDateTime(
+    item.data.titleRaw,
+    stateManager
+  );
+  const hasDateTime = !!(item.data.metadata.date || item.data.metadata.time);
 
   return (
     <div onClick={onWrapperClick} className={c('item-title')}>
@@ -280,7 +314,7 @@ export const ItemContent = memo(function ItemContent({
         <MarkdownClonedPreviewRenderer
           entityId={item.id}
           className={c('item-markdown')}
-          markdownString={item.data.title}
+          markdownString={contentWithoutDateTime || item.data.title}
           searchQuery={searchQuery}
           onPointerUp={onCheckboxContainerClick}
         />
@@ -288,20 +322,27 @@ export const ItemContent = memo(function ItemContent({
         <MarkdownRenderer
           entityId={item.id}
           className={c('item-markdown')}
-          markdownString={item.data.title}
+          markdownString={contentWithoutDateTime || item.data.title}
           searchQuery={searchQuery}
           onPointerUp={onCheckboxContainerClick}
         />
       )}
-      {showMetadata && (
-        <div className={c('item-metadata')}>
-          <RelativeDate item={item} stateManager={stateManager} />
+      {hasDateTime && <div className={c('item-content-separator')} />}
+      {hasDateTime && (
+        <div className={c('item-datetime-display-section')}>
           <DateAndTime
             item={item}
             stateManager={stateManager}
             filePath={filePath}
             getDateColor={getDateColor}
+            onEditDate={onEditDate}
+            onEditTime={onEditTime}
           />
+        </div>
+      )}
+      {showMetadata && (
+        <div className={c('item-metadata')}>
+          <RelativeDate item={item} stateManager={stateManager} />
           <InlineMetadata item={item} stateManager={stateManager} />
           <Tags tags={item.data.metadata.tags} searchQuery={searchQuery} />
         </div>

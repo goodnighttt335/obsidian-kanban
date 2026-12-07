@@ -12,6 +12,7 @@ import {
 import { Droppable, useNestedEntityPath } from 'src/dnd/components/Droppable';
 import { DndManagerContext } from 'src/dnd/components/context';
 import { useDragHandle } from 'src/dnd/managers/DragManager';
+import { extractDateTime } from 'src/helpers/dateTime';
 import { frontmatterKey } from 'src/parsers/common';
 
 import { KanbanContext, SearchContext } from '../context';
@@ -22,7 +23,11 @@ import { ItemContent } from './ItemContent';
 import { useItemMenu } from './ItemMenu';
 import { ItemMenuButton } from './ItemMenuButton';
 import { ItemMetadata } from './MetadataTable';
+import { ItemCopyButton, ItemPreviewButton } from './ItemPostfixButtons';
 import { getItemClassModifiers } from './helpers';
+
+/** 正文超过这个长度时，才在卡片上显示「预览 / 复制」按钮 */
+const MAX_CONTENT_LENGTH = 16;
 
 export interface DraggableItemProps {
   item: Item;
@@ -107,6 +112,11 @@ const ItemInner = memo(function ItemInner({
     return {};
   }, [editState]);
 
+  const showPostfixButtons = useMemo(() => {
+    const { contentWithoutDateTime } = extractDateTime(item.data.titleRaw, stateManager);
+    return Array.from(contentWithoutDateTime).length > MAX_CONTENT_LENGTH;
+  }, [item.data.titleRaw, stateManager]);
+
   return (
     <div
       // eslint-disable-next-line react/no-unknown-property
@@ -130,7 +140,15 @@ const ItemInner = memo(function ItemInner({
           editState={editState}
           isStatic={isStatic}
         />
-        <ItemMenuButton editState={editState} setEditState={setEditState} showMenu={showItemMenu} />
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <ItemMenuButton editState={editState} setEditState={setEditState} showMenu={showItemMenu} />
+          {showPostfixButtons && (
+            <>
+              <ItemPreviewButton item={item} path={path} boardModifiers={boardModifiers} />
+              <ItemCopyButton item={item} path={path} boardModifiers={boardModifiers} />
+            </>
+          )}
+        </div>
       </div>
       <ItemMetadata searchQuery={isMatch ? searchQuery : undefined} item={item} />
     </div>

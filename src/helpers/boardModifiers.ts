@@ -2,6 +2,8 @@ import update from 'immutability-helper';
 import { moment } from 'obsidian';
 import { KanbanView } from 'src/KanbanView';
 import { StateManager } from 'src/StateManager';
+import { PreviewModal } from 'src/components/Item/PreviewModal';
+import { ShareImageModal } from 'src/components/Item/ShareImageModal';
 import { Path } from 'src/dnd/types';
 import {
   appendEntities,
@@ -13,8 +15,9 @@ import {
   updateEntity,
   updateParentEntity,
 } from 'src/dnd/util/data';
+import { extractDateTime } from 'src/helpers/dateTime';
 
-import { generateInstanceId } from '../components/helpers';
+import { c, generateInstanceId } from '../components/helpers';
 import { Board, DataTypes, Item, Lane } from '../components/types';
 
 export interface BoardModifiers {
@@ -31,6 +34,9 @@ export interface BoardModifiers {
   archiveLane: (path: Path) => void;
   archiveLaneItems: (path: Path) => void;
   deleteEntity: (path: Path) => void;
+  previewItem: (path: Path) => void;
+  copyItemContent: (path: Path) => void;
+  shareItemAsImage: (path: Path, element?: HTMLElement) => Promise<void>;
   updateItem: (path: Path, item: Item) => void;
   archiveItem: (path: Path) => void;
   duplicateEntity: (path: Path) => void;
@@ -216,6 +222,78 @@ export function getBoardModifiers(view: KanbanView, stateManager: StateManager):
 
         return removeEntity(boardData, path);
       });
+    },
+
+    previewItem: (path: Path) => {
+      const state = stateManager.state;
+      const item = getEntityFromPath(state, path);
+      new PreviewModal(view, stateManager, item, path).open();
+    },
+
+    copyItemContent: (path: Path) => {
+      const state = stateManager.state;
+      const item = getEntityFromPath(state, path);
+      const { contentWithoutDateTime } = extractDateTime(item.data.titleRaw, stateManager);
+      navigator.clipboard.writeText(contentWithoutDateTime);
+    },
+
+    shareItemAsImage: async (path: Path, element?: HTMLElement) => {
+      const state = stateManager.state;
+      const item = getEntityFromPath(state, path);
+
+      let target = element;
+
+      if (!target) {
+        const win = view.getWindow();
+        const hitboxId = `${view.id}-${item.id}`;
+        const hitbox = win.document.querySelector(`[data-hitboxid="${hitboxId}"]`);
+
+        if (hitbox) {
+          const wrapper = hitbox.closest(`.${c('item-wrapper')}`);
+          if (wrapper) {
+            target = wrapper.querySelector(`.${c('item')}`) as HTMLElement;
+          }
+        }
+
+        if (!target) {
+          const wrappers = win.document.querySelectorAll(`.${c('item-wrapper')}`);
+          for (const wrapper of Array.from(wrappers)) {
+            const content = wrapper.querySelector(`.${c('item-content-wrapper')}`);
+            if (content) {
+              const text = content.textContent?.trim() || '';
+              const firstLine = item.data.titleRaw.split('\n')[0].trim();
+              if (text.includes(firstLine) || firstLine.includes(text)) {
+                target = wrapper.querySelector(`.${c('item')}`) as HTMLElement;
+                break;
+              }
+            }
+          }
+        }
+
+        if (!target) {
+          target = win.document.querySelector(`.${c('item')}`) as HTMLElement;
+        }
+      }
+
+      if (!target) {
+        console.error('无法找到卡片元素');
+        return;
+      }
+
+      try {
+        const html2canvas = (await import('html2canvas')).default;
+        const canvas = await html2canvas(target, {
+          backgroundColor: null,
+          scale: 4,
+          logging: false,
+          useCORS: true,
+          allowTaint: true,
+        });
+        const dataUrl = canvas.toDataURL('image/png');
+        new ShareImageModal(view, stateManager, item, dataUrl).open();
+      } catch (e) {
+        console.error('生成图片失败:', e);
+      }
     },
 
     updateItem: (path: Path, item: Item) => {

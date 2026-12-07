@@ -1,4 +1,5 @@
 import { EditorView } from '@codemirror/view';
+import { moment } from 'obsidian';
 import { Dispatch, StateUpdater, useContext, useRef } from 'preact/hooks';
 import useOnclickOutside from 'react-cool-onclickoutside';
 import { t } from 'src/lang/helpers';
@@ -26,7 +27,38 @@ export function ItemForm({ addItems, editState, setEditState, hideButton }: Item
   });
 
   const createItem = (title: string) => {
-    addItems([stateManager.getNewItem(title, ' ')]);
+    const dateTrigger = stateManager.getSetting('date-trigger') || '@';
+    const timeTrigger = stateManager.getSetting('time-trigger') || '@@';
+    const dateFormat = stateManager.getSetting('date-format') || 'YYYY-MM-DD';
+    const timeFormat = stateManager.getSetting('time-format') || 'HH:mm';
+    const shouldLinkDate = stateManager.getSetting('link-date-to-daily-note');
+
+    const now = moment();
+    const dateStr = now.format(dateFormat);
+    const timeStr = now.format(timeFormat);
+
+    const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const datePattern = shouldLinkDate
+      ? '(?:\\[[^\\]]+\\]\\([^\\)]+\\)|\\[\\[[^\\]]+\\]\\])'
+      : '{[^}]+}';
+    const timePattern = '{[^}]+}';
+
+    const regex = new RegExp(
+      `^.*?${escapeRegExp(dateTrigger)}${datePattern}(?:\\s+${escapeRegExp(
+        timeTrigger
+      )}${timePattern})?.*?$`,
+      'gm'
+    );
+
+    // 去掉输入里已有的日期时间行，再统一在末尾追加一行当前时间
+    let content = title.trim();
+    content = content.replace(regex, '').trim();
+    content = content.replace(/\n{3,}/g, '\n\n');
+
+    const dateTimeLine = `${dateTrigger}{${dateStr}} ${timeTrigger}{${timeStr}}`;
+    const titleRaw = content ? `${content}\n${dateTimeLine}` : dateTimeLine;
+
+    addItems([stateManager.getNewItem(titleRaw, ' ')]);
     const cm = editorRef.current;
     if (cm) {
       cm.dispatch({
